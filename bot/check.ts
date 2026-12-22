@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { simulateDay } from '../src/company/engine.ts';
 import { diagnose, findLimit } from '../src/company/search.ts';
-import { SCENARIOS, toCompany, type Company, type Launch, type Run, type ScenarioId } from '../src/company/types.ts';
+import { SCENARIOS, toCompany, type Company, type Frame, type Launch, type Run, type ScenarioId } from '../src/company/types.ts';
 import { makePatch } from '../src/repo/patch.ts';
 import type { Found, SourceFile } from '../src/repo/reader.ts';
 import type { Settings } from '../src/sim/types.ts';
@@ -193,64 +193,44 @@ const num = (n: number) => Math.round(n).toLocaleString('en-US');
 const many = (s: Side) => `${num(s.limit)}${s.top ? '+' : ''}`;
 const clock = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 
-const INIT = (o: object) => `%%{init: ${JSON.stringify(o)}}%%`;
-const PAGE = '#0d1117';
-const GREY = '#8b949e';
-const HOT = '#e5534b';
+const BARS = ' ▁▂▃▄▅▆▇█';
+const STEP = 5;
+const WIDTH = 60;
+const LABEL = 15;
 
-/** Share of page loads that worked, every 10 minutes: one hour before the launch to four hours after. */
-export function chart(l: Launch, before: Run, after: Run): string {
-  const step = 10;
-  const from = Math.min(1080, Math.max(0, Math.floor((l.launchMinute - 60) / 60) * 60));
-  const at = Array.from({ length: 31 }, (_, i) => from + i * step);
-  const row = (r: Run) => `[${at.map((m) => Math.round((r.frames.slice(m, m + step).reduce((s, f) => s + f.pagesOk, 0) / step) * 100)).join(', ')}]`;
-  const axis = Object.fromEntries(['xAxis', 'yAxis'].flatMap((a) => [[`${a}LabelColor`, GREY], [`${a}TitleColor`, GREY], [`${a}TickColor`, '#30363d'], [`${a}LineColor`, '#30363d']]));
+/** Five hours around the launch, one bar per five minutes, one row per part. Red rows: this pull request. Green rows: the fix. */
+export function strips(l: Launch, now: Run, fixed: Run | null): string {
+  const from = Math.min(1440 - STEP * WIDTH, Math.max(0, Math.floor((l.launchMinute - 60) / 60) * 60));
+  const window = (r: Run) => r.frames.slice(from, from + STEP * WIDTH);
+  const both = [now, ...(fixed ? [fixed] : [])];
+  const top = (f: (x: Frame) => number) => Math.max(1e-9, ...both.flatMap((r) => window(r).map(f)));
+  const rows: { name: string; f: (x: Frame) => number; max: number; end: (v: number[]) => string }[] = [
+    { name: 'Pages load', f: (x) => x.pagesOk, max: 1, end: (v) => `low ${num(Math.min(...v) * 100)}%` },
+    { name: 'Database full', f: (x) => x.nodes.db.load, max: 1, end: (v) => `top ${num(Math.max(...v) * 100)}%` },
+    { name: 'Waiting for DB', f: (x) => x.nodes.db.queue, max: top((x) => x.nodes.db.queue), end: (v) => `top ${num(Math.max(...v))}` },
+    { name: 'Waiting for AI', f: (x) => x.nodes.ai.queue, max: top((x) => x.nodes.ai.queue), end: (v) => `top ${num(Math.max(...v))}` },
+    { name: 'Support line', f: (x) => x.nodes.support.queue, max: top((x) => x.nodes.support.queue), end: (v) => `top ${num(Math.max(...v))}` },
+    { name: 'Sales lost', f: (x) => x.sumLostMoney, max: top((x) => x.sumLostMoney), end: (v) => `$${num(v[v.length - 1])}` },
+  ];
+  const draw = (sign: string, r: Run) => rows.map(({ name, f, max, end }) => {
+    const v = window(r).map(f);
+    const bars = Array.from({ length: WIDTH }, (_, k) => {
+      const mean = v.slice(k * STEP, (k + 1) * STEP).reduce((a, b) => a + b, 0) / STEP / max;
+      return BARS[mean <= 0.001 ? 0 : Math.max(1, Math.min(8, Math.round(mean * 8)))];
+    }).join('');
+    return `${sign} ${name.padEnd(LABEL)}${bars}  ${end(v)}`;
+  });
+  const hours = Array.from({ length: (STEP * WIDTH) / 60 }, (_, h) => clock(from + h * 60).padEnd(60 / STEP)).join('');
   return block([
-    INIT({ theme: 'base', xyChart: { width: 900, height: 300 }, themeVariables: { xyChart: { backgroundColor: PAGE, titleColor: '#f0f6fc', plotColorPalette: `${GREY}, ${HOT}`, ...axis } } }),
-    'xychart-beta',
-    '  title "Pages that load, %"',
-    `  x-axis "Hour of the day" ${from / 60} --> ${from / 60 + 5}`,
-    '  y-axis 0 --> 100',
-    `  line ${row(before)}`,
-    `  line ${row(after)}`,
-  ].join('\n'), 'mermaid');
+    `@@ ${'THIS PR'.padEnd(LABEL - 1)}${hours}`,
+    ...draw('-', now),
+    ...(fixed ? [`@@ ${'WITH THE FIX'.padEnd(LABEL - 1)}${hours}`, ...draw('+', fixed)] : []),
+  ].map((t) => t.trimEnd()).join('\n'), 'diff');
 }
 
-/** Short lines, so a box never cuts its text off. */
-const lines = (t: string) => t.split(' ').reduce<string[]>((out, w) => {
-  const last = out[out.length - 1];
-  if (last !== undefined && last.length + w.length < 17) out[out.length - 1] = `${last} ${w}`; else out.push(w);
-  return out;
-}, []).join('<br/>');
-
-/** How it spread: every step from the first cause to the last effect. */
-function spread(run: Run): string {
-  const steps = diagnose(run).chain.map((i) => run.events[i]);
-  if (steps.length < 2) return '';
-  const last = steps.length - 1;
-  return block([
-    INIT({ theme: 'base', themeVariables: { fontSize: '15px', lineColor: GREY } }),
-    'flowchart LR',
-    ...steps.map((e, i) => `  s${i}["<b>${clock(e.minute)}</b><br/>${lines(e.text.replace(/[^\w ,.%'-]/g, ''))}"]:::${i === last ? 'dead' : i ? 'hurt' : 'start'}`),
-    `  ${steps.map((_, i) => `s${i}`).join(' --> ')}`,
-    `  classDef start fill:#161b22,stroke:${GREY},color:#f0f6fc`,
-    `  classDef hurt fill:#1f1416,stroke:${HOT},color:#f0f6fc`,
-    `  classDef dead fill:${HOT},stroke:${HOT},color:#ffffff`,
-  ].join('\n'), 'mermaid');
-}
-
-/** Red and green lines that GitHub colours by itself. */
-function report(day: string, rows: [sign: string, name: string, s: Side][]): string {
-  const cells = rows.map(([sign, name, s]) => [
-    `${sign} ${name}`,
-    s.run.survived ? 'SURVIVES' : `DEAD AT ${clock(s.run.diedAt ?? 0)}`,
-    `${num(s.run.downMinutes)} min down`,
-    `$${num(s.run.totals.lostMoney)} lost`,
-    `holds ${many(s)} visitors`,
-  ]);
-  const wide = cells[0].map((_, i) => Math.max(...cells.map((c) => c[i].length)));
-  const lines = cells.map((c) => c.map((t, i) => (i === 2 || i === 3 ? t.padStart(wide[i]) : t.padEnd(wide[i]))).join('   ').trimEnd());
-  return block([`@@ ${day} @@`, ...lines].join('\n'), 'diff');
+/** Every step from the first cause to the last effect, with the time it happened. */
+function timeline(run: Run): string[] {
+  return diagnose(run).chain.map((i) => run.events[i]).map((e) => `| **${clock(e.minute)}** | ${e.text.replace(/[^\w ,.%'-]/g, '')} |`);
 }
 
 /** Where the app is: its folder in the repo, and optionally the repo and commit to link to. */
@@ -290,25 +270,38 @@ export function comment(r: Result, w: Where = {}): string {
   if (r.verdict === 'better') return one(`this change helps your launch day (${day}). It now holds ${many(b)} visitors. Before: ${many(a)}.`);
 
   const dead = !b.run.survived;
+  const fixed = r.fix?.after;
+  const row = (name: string, f: (s: Side) => string) => `| ${name} | ${f(a)} | **${f(b)}** |${fixed ? ` ${f(fixed)} |` : ''}`;
+  const slowest = (s: Side) => { const v = Math.max(...s.run.frames.map((f) => f.p95)); return v < 1 ? `${num(v * 1000)} ms` : `${v.toFixed(1)} s`; };
   const out = [
     MARKER,
     dead ? `# Time of death: ${clock(b.run.diedAt ?? 0)}` : '# Launch day got weaker',
     '> [!CAUTION]',
-    dead ? `> **Merge this and launch day dies.** ${diagnose(b.run).headline}` : `> **You survive this one, with less room.** You held ${many(a)} visitors. Now it is ${many(b)}.`,
-    '',
-    report(`LAUNCH DAY SIMULATION: ${day}`, [['-', 'THIS PR', b], ...(r.fix ? [['+', 'WITH THE FIX', r.fix.after] as [string, string, Side]] : []), [' ', 'BEFORE', a]]),
-    '',
-    ...(dead && spread(b.run) ? ['### How it spreads', spread(b.run), ''] : []),
-    chart(l, a.run, b.run),
-    '<sub>Red: this pull request. Grey: before.</sub>',
+    dead
+      ? `> **Do not merge.** ${diagnose(b.run).headline} ${num(b.run.downMinutes)} minutes offline and $${num(b.run.totals.lostMoney)} in lost sales on launch day.`
+      : `> **You survive this one, with less room.** You held ${many(a)} visitors. Now it is ${many(b)}.`,
     '',
     dead ? '### Cause of death' : '### Why',
-    ...r.causes.map((c) => `- ${place(c, w)}${c.text}`),
+    ...r.causes.map((c) => `${place(c, w)}\n${c.text}\n`),
+    '### The damage',
+    `| ${num(l.visitors)} visitors, ${DAY[l.scenario]} | Before | This PR |${fixed ? ' With the fix |' : ''}`,
+    `|---|--:|--:|${fixed ? '--:|' : ''}`,
+    row('Visitors you can take', many),
+    row('Minutes offline', (s) => num(s.run.downMinutes)),
+    row('Sales lost', (s) => `$${num(s.run.totals.lostMoney)}`),
+    row('Signups lost', (s) => num(s.run.totals.lostSignups)),
+    row('Failed requests', (s) => num(s.run.totals.failed)),
+    row('Slowest page load', slowest),
+    row('Support tickets', (s) => num(s.run.totals.tickets)),
+    '',
+    ...(dead && timeline(b.run).length > 1 ? ['### How it spread', '| Time | What happened |', '|--:|---|', ...timeline(b.run), ''] : []),
+    '### The whole launch, every 5 minutes',
+    strips(l, b.run, fixed?.run ?? null),
   ];
   if (r.fix) {
     const full = fromTop(r.fix.diff, w.folder);
     const diff = full.length > MAX_DIFF ? `${full.slice(0, MAX_DIFF)}\n(cut here, too long for a comment)` : full;
-    out.push('', '> [!TIP]', `> **${dead ? 'Cheat death.' : 'Get it back.'}** With the patch below, the same day ends with ${num(r.fix.after.run.downMinutes)} minutes down, and you hold ${many(r.fix.after)} visitors.`, '', '<details><summary><b>Show the patch</b></summary>', '', block(diff, 'diff'), '');
+    out.push('', '> [!TIP]', `> **${dead ? 'Cheat death.' : 'Get it back.'}** We applied this patch and ran the same day again: ${num(r.fix.after.run.downMinutes)} minutes offline, room for ${many(r.fix.after)} visitors.`, '', '<details><summary><b>Show the patch</b></summary>', '', block(diff, 'diff'), '');
     if (r.fix.byHand.length) out.push('By hand:', ...r.fix.byHand.map((h) => `- ${code(h)}`), '');
     out.push('</details>');
   } else if (r.advice.length) out.push('', '**Fix by hand**', ...r.advice.map((h) => `- ${code(h)}`));

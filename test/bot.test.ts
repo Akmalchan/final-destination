@@ -67,11 +67,11 @@ describe('the pull request bot', () => {
     expect(r.fix!.after.limit).toBeGreaterThan(r.after!.limit);
     const text = comment(r, { folder: 'demo-app' });
     expect(text).toMatch(/^# Time of death: 9:\d\d$/m);
-    expect(text).toMatch(/^- THIS PR .*DEAD AT 9:\d\d .*45 min down/m);
-    expect(text).toMatch(/^\+ WITH THE FIX .*SURVIVES/m);
+    expect(text).toContain('| Minutes offline | 0 | **45** | 0 |');
+    expect(text).toMatch(/^- Database full .*top 100%$/m);
     expect(text).toContain('`demo-app/app/api/chat/route.ts:6`');
     expect(text).toContain('+++ b/demo-app/app/api/chat/route.ts');
-    expect(text).toContain('```mermaid');
+    expect(text).toMatch(/^\+ Pages load .*low \d+%$/m);
   }, 60_000);
 
   it('says in one line that nothing changed', async () => {
