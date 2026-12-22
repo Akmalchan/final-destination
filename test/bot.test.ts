@@ -1,0 +1,130 @@
+import { mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { block, code, comment, compare, launchFrom, readFolder } from '../bot/check.ts';
+import { fixTransactions, readStack } from '../bot/stack.ts';
+import type { SourceFile } from '../src/repo/reader.ts';
+
+const folder = join(import.meta.dirname, '../demo-app');
+const withRoute = (text: string): SourceFile[] => readFolder(folder).map((f) => (f.path === 'app/api/chat/route.ts' ? { ...f, text } : f));
+const HEALTHY = withRoute(`import { askChef } from '../../../lib/ai';
+import { pool } from '../../../lib/db';
+
+export async function POST(req: Request) {
+  const { userId, text } = await req.json();
+  const reply = await askChef([{ role: 'user', content: text }]);
+  await pool.query('insert into messages (user_id, role, content) values ($1, $2, $3)', [userId, 'assistant', reply]);
+  return Response.json({ reply });
+}
+`);
+const BROKEN = withRoute(`import { askChef } from '../../../lib/ai';
+import { pool } from '../../../lib/db';
+
+export async function POST(req: Request) {
+  const { userId, text } = await req.json();
+  const db = await pool.connect();
+  const history = await db.query('select role, content from messages where user_id = $1', [userId]);
+  const reply = await askChef([...history.rows, { role: 'user', content: text }]);
+  db.release();
+  return Response.json({ reply });
+}
+`);
+
+const SERVICE = `import { DataSource } from 'typeorm';
+
+export const db = new DataSource({ type: 'postgres', host: 'localhost' });
+
+export class Helper {
+  constructor(private readonly connection: DataSource) {}
+
+  async ask(ctx: Ctx, question: string) {
+    return this.connection.withTransaction(ctx, async (tx) => {
+      const rows = await this.repo(tx).find();
+      return this.think(question, rows);
+    });
+  }
+
+  private async think(question: string, rows: Row[]): Promise<string | null> {
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      body: JSON.stringify({ question, rows }),
+    });
+    if (!res.ok) {
+      return null;
+    }
+    return res.text();
+  }
+}
+`;
+
+describe('the pull request bot', () => {
+  it('says a pull request that holds the connection breaks launch day, and offers a fix that works', async () => {
+    const r = await compare(HEALTHY, BROKEN, launchFrom({}));
+    expect(r.verdict).toBe('worse');
+    expect(r.before!.run.survived).toBe(true);
+    expect(r.after!.run.survived).toBe(false);
+    expect(r.fix!.after.limit).toBeGreaterThan(r.after!.limit);
+    const text = comment(r, { folder: 'demo-app' });
+    expect(text).toContain('## This change breaks your launch day');
+    expect(text).toContain('`demo-app/app/api/chat/route.ts:6`');
+    expect(text).toContain('+++ b/demo-app/app/api/chat/route.ts');
+    expect(text).toContain('```mermaid');
+  }, 60_000);
+
+  it('says in one line that nothing changed', async () => {
+    const r = await compare(HEALTHY, [...HEALTHY, { path: 'lib/words.ts', text: 'export const hi = 1;\n' }], launchFrom({}));
+    expect(r.verdict).toBe('unchanged');
+    expect(comment(r).trim().split('\n')).toHaveLength(2);
+    expect(comment(r)).toContain('nothing changed');
+  });
+
+  it('finds an AI call inside a TypeORM transaction and moves it out', () => {
+    const files = [{ path: 'src/helper.ts', text: SERVICE }];
+    const { reading, hasDb } = readStack(files);
+    expect(hasDb).toBe(true);
+    expect(reading.settings).toMatchObject({ holdsConn: true, leaksOnError: false, poolMax: 10, poolWaitMs: 0 });
+    const fix = fixTransactions(files, reading.settings)!;
+    expect(readStack(fix.files).reading.settings).toMatchObject({ holdsConn: false, timeoutMs: 20_000, aiCap: 5, fallback: true });
+    expect(fix.files[0].text).toContain('this.repo(ctx).find()');
+  });
+
+  it('leaves a transaction that writes alone, and says so', () => {
+    const files = [{ path: 'src/helper.ts', text: SERVICE.replace('.find()', '.save({})') }];
+    const fix = fixTransactions(files, readStack(files).reading.settings)!;
+    expect(fix.files[0].text).toContain('withTransaction');
+    expect(fix.byHand[0]).toContain('src/helper.ts:9');
+  });
+
+  it('escapes text that comes from the repo', () => {
+    expect(code('a`b')).toBe('`` a`b ``');
+    expect(code('x\n# title')).toBe('`x # title`');
+    expect(code('a\u202eb')).toBe('`a\\u202eb`');
+    const evil = '```\n</details> @everyone <img src=x>\n````';
+    const out = block(evil, 'diff');
+    const fence = /^`+/.exec(out)![0];
+    expect(fence.length).toBeGreaterThan(4);
+    expect(out.split('\n').filter((l) => l.startsWith(fence))).toHaveLength(2);
+  });
+
+  it('does not follow links or leave the repo', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bot-'));
+    writeFileSync(join(dir, 'a.ts'), 'export {};\n');
+    symlinkSync(join(folder, 'lib/ai.ts'), join(dir, 'b.ts'));
+    expect(readFolder(dir).map((f) => f.path)).toEqual(['a.ts']);
+    expect(() => readFolder(dir, '..')).toThrow();
+  });
+
+  it('refuses inputs that make no sense', () => {
+    expect(() => launchFrom({ visitors: '$(id)' })).toThrow();
+    expect(() => launchFrom({ scenario: 'toString' })).toThrow();
+  });
+
+  it('never puts an expression inside a shell step, and never uses pull_request_target', () => {
+    for (const name of ['action.yml', '.github/workflows/launch-check.yml']) {
+      const text = readFileSync(join(folder, '..', name), 'utf8');
+      for (const run of text.matchAll(/run: \|\n((?: {8}.*\n?)+)/g)) expect(run[1]).not.toContain('${{');
+      expect(text).not.toMatch(/^\s*pull_request_target\s*:/m);
+    }
+  });
+});

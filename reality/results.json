@@ -1,0 +1,253 @@
+{
+  "ran": "2026-12-22T01:15:54.902Z",
+  "how": "npm install && next build in copies of demo-app: before/ as is, after/ with `node --experimental-transform-types reality/patch.ts | git apply`. Real Next.js server, real pg pool, real Postgres, real OpenAI SDK, fake OpenAI server.",
+  "timeline": "10s calm, 45s launch, 10s after",
+  "loginAnsweredWithin8sPct": {
+    "before": {
+      "real": {
+        "calm": 100,
+        "launch": 2.1,
+        "after": 0
+      },
+      "simulated": {
+        "calm": 100,
+        "launch": 1.4,
+        "after": 0
+      }
+    },
+    "after": {
+      "real": {
+        "calm": 100,
+        "launch": 100,
+        "after": 100
+      },
+      "simulated": {
+        "calm": 100,
+        "launch": 100,
+        "after": 100
+      }
+    }
+  },
+  "chatDuringLaunch": {
+    "before": {
+      "real": {
+        "ok": 22,
+        "total": 428,
+        "gave up": 406
+      },
+      "simulated": {
+        "ok": 21,
+        "total": 462,
+        "failed": 441
+      }
+    },
+    "after": {
+      "real": {
+        "ok": 304,
+        "total": 427,
+        "fallback": 119,
+        "gave up": 4
+      },
+      "simulated": {
+        "ok": 308,
+        "total": 450,
+        "fallback": 140,
+        "failed": 2
+      }
+    }
+  },
+  "raw": {
+    "before": {
+      "page": {
+        "calm": {
+          "ok": 207,
+          "total": 207
+        },
+        "launch": {
+          "ok": 91,
+          "total": 4256,
+          "gave up": 4165
+        },
+        "after": {
+          "gave up": 666,
+          "total": 666
+        }
+      },
+      "chat": {
+        "calm": {
+          "ok": 36,
+          "total": 36
+        },
+        "launch": {
+          "ok": 22,
+          "total": 428,
+          "gave up": 406
+        },
+        "after": {
+          "gave up": 79,
+          "total": 79
+        }
+      },
+      "aiCalls": 328,
+      "ai429": 12
+    },
+    "after": {
+      "page": {
+        "calm": {
+          "ok": 207,
+          "total": 207
+        },
+        "launch": {
+          "ok": 2773,
+          "total": 2773
+        },
+        "after": {
+          "ok": 188,
+          "total": 188
+        }
+      },
+      "chat": {
+        "calm": {
+          "ok": 36,
+          "total": 36
+        },
+        "launch": {
+          "ok": 304,
+          "total": 427,
+          "fallback": 119,
+          "gave up": 4
+        },
+        "after": {
+          "ok": 36,
+          "total": 36
+        }
+      },
+      "aiCalls": 478,
+      "ai429": 98
+    },
+    "simulated": {
+      "before": {
+        "page": {
+          "calm": {
+            "ok": 198,
+            "total": 198
+          },
+          "launch": {
+            "ok": 62,
+            "total": 4298,
+            "failed": 4236
+          },
+          "after": {
+            "failed": 664,
+            "total": 664
+          }
+        },
+        "chat": {
+          "calm": {
+            "ok": 25,
+            "total": 25
+          },
+          "launch": {
+            "ok": 21,
+            "total": 462,
+            "failed": 441
+          },
+          "after": {
+            "failed": 86,
+            "total": 86
+          }
+        }
+      },
+      "after": {
+        "page": {
+          "calm": {
+            "ok": 198,
+            "total": 198
+          },
+          "launch": {
+            "ok": 2740,
+            "total": 2740
+          },
+          "after": {
+            "ok": 185,
+            "total": 185
+          }
+        },
+        "chat": {
+          "calm": {
+            "ok": 25,
+            "total": 25
+          },
+          "launch": {
+            "ok": 308,
+            "total": 450,
+            "fallback": 140,
+            "failed": 2
+          },
+          "after": {
+            "fallback": 2,
+            "total": 46,
+            "ok": 44
+          }
+        }
+      }
+    }
+  },
+  "note": "lib/db.ts keeps one shared pool on globalThis. Without that, this Next.js version gives pages and API routes separate pools, and only the chat route dies (see separatePools).",
+  "separatePools": {
+    "loginAnsweredWithin8sPct": {
+      "before": {
+        "real": {
+          "calm": 100,
+          "launch": 100,
+          "after": 100
+        },
+        "simulated": {
+          "calm": 100,
+          "launch": 1.4,
+          "after": 0
+        }
+      },
+      "after": {
+        "real": {
+          "calm": 100,
+          "launch": 100,
+          "after": 100
+        },
+        "simulated": {
+          "calm": 100,
+          "launch": 100,
+          "after": 100
+        }
+      }
+    },
+    "chatDuringLaunch": {
+      "before": {
+        "real": {
+          "ok": 22,
+          "total": 488,
+          "gave up": 466
+        },
+        "simulated": {
+          "ok": 21,
+          "total": 462,
+          "failed": 441
+        }
+      },
+      "after": {
+        "real": {
+          "ok": 314,
+          "total": 443,
+          "fallback": 126,
+          "gave up": 3
+        },
+        "simulated": {
+          "ok": 308,
+          "total": 450,
+          "fallback": 140,
+          "failed": 2
+        }
+      }
+    }
+  }
+}

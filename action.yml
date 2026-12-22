@@ -1,0 +1,104 @@
+name: Final Destination launch check
+description: Simulates your launch day before and after a pull request, and comments when the change breaks it.
+branding:
+  icon: activity
+  color: red
+
+# The workflow that uses this needs: permissions: { contents: read, pull-requests: write }
+# and has to run on: pull_request. Never on pull_request_target.
+inputs:
+  folder:
+    description: Folder of the app inside the repo. Empty means the whole repo.
+    default: ''
+  visitors:
+    description: People who come on launch day (100 to 200000).
+    default: '50000'
+  scenario:
+    description: normal, viral, ai-slow, pay-down or everything.
+    default: ai-slow
+  price:
+    description: Dollars per sale.
+    default: '20'
+  signup-rate:
+    description: Share of visitors who sign up, 0 to 1.
+    default: '0.3'
+  pay-rate:
+    description: Share of sign-ups who pay, 0 to 1.
+    default: '0.1'
+  servers:
+    description: Servers you start with. Empty means 2.
+    default: ''
+  max-servers:
+    description: Most servers under load. The same number as servers means no autoscaling. Empty means 20.
+    default: ''
+  fail-on-worse:
+    description: Turn the check red when the change makes launch day worse.
+    default: 'true'
+  token:
+    description: Token used to write the comment.
+    default: ${{ github.token }}
+outputs:
+  worse:
+    description: true when the change makes launch day worse.
+    value: ${{ steps.check.outputs.worse }}
+
+runs:
+  using: composite
+  steps:
+    - if: github.event_name != 'pull_request'
+      shell: bash
+      run: |
+        echo "::error::Use this action on pull_request only."
+        exit 1
+    # The checked code is only read as text. Nothing from it is installed or run.
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.event.pull_request.base.sha }}
+        path: .launch-check/base
+        persist-credentials: false
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+        path: .launch-check/head
+        persist-credentials: false
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+    - id: check
+      shell: bash
+      env:
+        BOT: ${{ github.action_path }}
+        OUT: ${{ runner.temp }}/launch-check
+        FOLDER: ${{ inputs.folder }}
+        VISITORS: ${{ inputs.visitors }}
+        SCENARIO: ${{ inputs.scenario }}
+        PRICE: ${{ inputs.price }}
+        SIGNUP_RATE: ${{ inputs.signup-rate }}
+        PAY_RATE: ${{ inputs.pay-rate }}
+        SERVERS: ${{ inputs.servers }}
+        MAX_SERVERS: ${{ inputs.max-servers }}
+        REPO: ${{ github.repository }}
+        SHA: ${{ github.sha }}
+      run: |
+        cd "$BOT"
+        node bot/check.ts --no-fail --folder="$FOLDER" \
+          --base="$GITHUB_WORKSPACE/.launch-check/base" --head="$GITHUB_WORKSPACE/.launch-check/head" \
+          --visitors="$VISITORS" --scenario="$SCENARIO" --price="$PRICE" \
+          --signup-rate="$SIGNUP_RATE" --pay-rate="$PAY_RATE" \
+          --servers="$SERVERS" --max-servers="$MAX_SERVERS" \
+          --repo="$REPO" --sha="$SHA" --out="$OUT/comment.md" --json="$OUT/result.json"
+    - shell: bash
+      env:
+        BOT: ${{ github.action_path }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+        REPO: ${{ github.repository }}
+        PR: ${{ github.event.pull_request.number }}
+        COMMENT_FILE: ${{ runner.temp }}/launch-check/comment.md
+      run: |
+        cd "$BOT"
+        node bot/post.ts
+    - if: steps.check.outputs.worse == 'true' && inputs.fail-on-worse == 'true'
+      shell: bash
+      run: |
+        echo "::error::This change makes your launch day worse. See the comment on the pull request."
+        exit 1

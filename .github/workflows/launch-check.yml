@@ -1,0 +1,24 @@
+name: Launch check
+on:
+  pull_request:
+    paths: ['demo-app/**']
+permissions:
+  contents: read
+  pull-requests: write
+concurrency:
+  group: launch-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Other repos write: uses: Akmalchan/final-destination@main
+      - uses: ./
+        with:
+          folder: demo-app
+          visitors: '50000'
+          scenario: ai-slow
