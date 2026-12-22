@@ -4,6 +4,7 @@ import { HoodMap } from './HoodMap.tsx';
 import { PlanSplit, TwoEndings } from './LandingCharts.tsx';
 import { CauseChain, HeatDay, HeroLive, LimitCurve } from './live/index.tsx';
 import { Logo } from './parts.tsx';
+import { Sun } from './Sun.tsx';
 import './landing.css';
 
 const REPO = 'https://github.com/Akmalchan/final-destination';
@@ -40,12 +41,14 @@ export function Landing() {
         <div className="l-nav__cta"><a className="l-link" href={REPO} target="_blank" rel="noreferrer">GitHub</a><a className="l-btn l-btn--sm" href={APP}>Run your launch day</a></div>
       </div></nav>
 
-      <header className="l-hero"><div className="l-wrap">
+      <header className="l-hero"><Sun /><div className="l-wrap">
+        <div className="l-hero__title">
         <h1 className="mark">Final Destination</h1>
         <p className="l-hero__tag">Live your launch day before it happens.</p>
         <div className="l-ctas">
           <a className="l-btn" href={APP}>Run your launch day<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" /></svg></a>
           <a className="l-btn l-btn--ghost" href="#watch" onClick={(e) => go(e, 'watch')}>How it works</a>
+        </div>
         </div>
         <div id="watch" className="l-hero__live"><HeroLive /></div>
       </div></header>
