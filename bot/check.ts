@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { simulateDay } from '../src/company/engine.ts';
 import { diagnose, findLimit } from '../src/company/search.ts';
+import { reportHash } from '../src/company/report.ts';
 import { SCENARIOS, toCompany, type Company, type Frame, type Launch, type Run, type ScenarioId } from '../src/company/types.ts';
 import { makePatch } from '../src/repo/patch.ts';
 import type { Found, SourceFile } from '../src/repo/reader.ts';
@@ -91,13 +92,7 @@ async function side(company: Company, launch: Launch): Promise<Side> {
   const lives = (share: number) => simulateDay(company, { ...launch, visitors: Math.round(most(launch) * share) }, SEED).survived;
   // Still fine at every size up to the most we test: no need to look for the limit.
   if (run.survived && [0.25, 0.5, 1].every(lives)) return { run, limit: most(launch), top: true };
-  let limit = Math.min((await findLimit(company, launch)).visitors, most(launch));
-  // findLimit looks close to its fast model's guess. Walk on while the full engine still survives, on three crowds.
-  for (;;) {
-    const next = Math.floor((limit * 1.05) / 100) * 100;
-    if (next <= limit || next > most(launch) || ![SEED, 101, 102].every((s) => simulateDay(company, { ...launch, visitors: next }, s).survived)) break;
-    limit = next;
-  }
+  const limit = Math.min((await findLimit(company, launch)).visitors, most(launch));
   return { run, limit, top: false };
 }
 
@@ -255,6 +250,8 @@ function fromTop(diff: string, folder?: string): string {
   }).join('\n');
 }
 
+/** Where the report opens. For now that is the app running on the same computer (npm run dev). */
+const SITE = 'http://localhost:5199/';
 const MAX_DIFF = 30_000;
 const DAY: Record<ScenarioId, string> = { normal: 'a normal day', viral: 'the launch goes viral', 'ai-slow': 'the AI slows down', 'pay-down': 'payments go down', everything: 'everything goes wrong at once' };
 
@@ -280,6 +277,8 @@ export function comment(r: Result, w: Where = {}): string {
     dead
       ? `> **Do not merge.** ${diagnose(b.run).headline} ${num(b.run.downMinutes)} minutes offline and $${num(b.run.totals.lostMoney)} in lost sales on launch day.`
       : `> **You survive this one, with less room.** You held ${many(a)} visitors. Now it is ${many(b)}.`,
+    '',
+    `**[Open the full report](${SITE}${reportHash(b.run.company, b.run.launch)})** and watch this launch day minute by minute.`,
     '',
     dead ? '### Cause of death' : '### Why',
     ...r.causes.map((c) => `${place(c, w)}\n${c.text}\n`),

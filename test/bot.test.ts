@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { block, code, comment, compare, launchFrom, readFolder } from '../bot/check.ts';
 import { fixTransactions, readStack } from '../bot/stack.ts';
+import { simulateDay } from '../src/company/engine.ts';
+import { readReport, REPORT } from '../src/company/report.ts';
 import type { SourceFile } from '../src/repo/reader.ts';
 
 const folder = join(import.meta.dirname, '../demo-app');
@@ -68,11 +70,24 @@ describe('the pull request bot', () => {
     const text = comment(r, { folder: 'demo-app' });
     expect(text).toMatch(/^# Time of death: 9:\d\d$/m);
     expect(text).toContain('| Minutes offline | 0 | **45** | 0 |');
+    // The link plays exactly the same day.
+    const link = readReport(/(#\/app\/r\/[^)]+)\)/.exec(text)![1])!;
+    expect(simulateDay(link.company, link.launch).totals).toEqual(r.after!.run.totals);
     expect(text).toMatch(/^- Database full .*top 100%$/m);
     expect(text).toContain('`demo-app/app/api/chat/route.ts:6`');
     expect(text).toContain('+++ b/demo-app/app/api/chat/route.ts');
     expect(text).toMatch(/^\+ Pages load .*low \d+%$/m);
   }, 60_000);
+
+  it('lets no nonsense in through a report link', () => {
+    const link = (o: unknown) => readReport(REPORT + btoa(JSON.stringify(o)));
+    expect(readReport('#/app/r/%%%')).toBeNull();
+    expect(link({ c: {}, l: { scenario: 'toString' } })).toBeNull();
+    const x = link({ c: { instances: 1e9, poolMax: 'x', evil: 1 }, l: { scenario: 'ai-slow', visitors: 1e12, aiTrouble: [5, 1e9] } })!;
+    expect(x.launch).toMatchObject({ visitors: 200_000, aiTrouble: [545, 740] });
+    expect(x.company).toMatchObject({ instances: 200, poolMax: 10 });
+    expect(x.company).not.toHaveProperty('evil');
+  });
 
   it('says in one line that nothing changed', async () => {
     const r = await compare(HEALTHY, [...HEALTHY, { path: 'lib/words.ts', text: 'export const hi = 1;\n' }], launchFrom({}));

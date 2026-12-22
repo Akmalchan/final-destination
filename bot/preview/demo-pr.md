@@ -3,6 +3,8 @@
 > [!CAUTION]
 > **Do not merge.** OpenAI slows down, so nobody can log in. 45 minutes offline and $5,960 in lost sales on launch day.
 
+**[Open the full report](http://localhost:5199/#/app/r/eyJjIjp7Imluc3RhbmNlcyI6MiwicG9vbE1heCI6MTAsInBvb2xXYWl0TXMiOjAsImhvbGRzQ29ubiI6dHJ1ZSwibGVha3NPbkVycm9yIjp0cnVlLCJzZGtSZXRyaWVzIjoyLCJhcHBSZXRyaWVzIjoyLCJ0aW1lb3V0TXMiOjYwMDAwMCwiYWlDYXAiOjAsImJyZWFrZXIiOmZhbHNlLCJmYWxsYmFjayI6ZmFsc2UsImRiTWF4IjoxMDAsImF1dG9zY2FsZSI6dHJ1ZSwibWF4SW5zdGFuY2VzIjoyMCwid2FpdGluZ1Jvb20iOjAsInBheUxhdGVyIjpmYWxzZSwic3VwcG9ydFN0YWZmIjoyfSwibCI6eyJ2aXNpdG9ycyI6NTAwMDAsInNpZ251cFJhdGUiOjAuMywicGF5UmF0ZSI6MC4xLCJwcmljZSI6MjAsImNoYXRzUGVyVXNlciI6NCwiYWlDb3N0IjowLjAxLCJsYXVuY2hNaW51dGUiOjU0MCwic3Bpa2UiOjUsImFpTXMiOjE1MDAsImFpU2xvd1giOjEwLCJhaVJlamVjdFNoYXJlIjowLjI1LCJhaVRyb3VibGUiOls1NDUsNzQwXSwicGF5VHJvdWJsZSI6WzAsMF0sInNjZW5hcmlvIjoiYWktc2xvdyJ9fQ)** and watch this launch day minute by minute.
+
 ### Cause of death
 `demo-app/app/api/chat/route.ts:7` 
 A database connection stays taken while the app waits for the AI. There are 10 per server, so slow answers use up all of them and every page has to wait.

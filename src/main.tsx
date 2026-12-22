@@ -6,7 +6,8 @@ import { Control } from './ui/Control.tsx';
 import { Landing } from './ui/Landing.tsx';
 import './ui/style.css';
 
-const route = () => (location.hash.startsWith('#/app') ? 'app' : 'home');
+/** The whole address, so another report link opens a fresh screen. */
+const route = () => (location.hash.startsWith('#/app') ? location.hash : 'home');
 function Root() {
   const [page, setPage] = useState(route);
   useEffect(() => {
@@ -14,6 +15,6 @@ function Root() {
     addEventListener('hashchange', on);
     return () => removeEventListener('hashchange', on);
   }, []);
-  return page === 'app' ? <Control /> : <Landing />;
+  return page === 'home' ? <Landing /> : <Control key={page} />;
 }
 createRoot(document.getElementById('root')!).render(<Root />);

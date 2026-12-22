@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react';
+import { readReport } from '../company/report.ts';
 import { SCENARIOS, toCompany, type Company, type Diagnosis, type Launch, type Limit, type PlanScore, type Run, type ScenarioId, type SearchResult } from '../company/types.ts';
 import { DEMO } from '../repo/demo.ts';
 import { fetchRepo } from '../repo/github.ts';
@@ -16,6 +17,7 @@ const STEPS = ['Setup', 'Launch day', 'What broke', 'The fix'];
 const AT: Record<Stage, number> = { setup: 0, live: 1, broke: 2, search: 3, fix: 3, again: 3, after: 3 };
 
 const demo = read(DEMO.name, DEMO.files);
+const PR = 'Pull request';
 const n = (x: number) => Math.round(x).toLocaleString('en-US');
 const usd = (x: number) => (Math.abs(x) >= 1e6 ? `$${(x / 1e6).toFixed(2)}M` : `$${n(x)}`);
 const clock = (m: number) => { const t = Math.max(0, Math.min(1439, Math.floor(m))); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
@@ -66,11 +68,13 @@ function shiftDay(l: Launch, minute: number): Launch {
 }
 
 export function Control() {
-  const [repo, setRepo] = useState<Reading>(demo);
-  const [company, setCompany] = useState<Company>(() => toCompany(demo.settings));
-  const [launch, setLaunch] = useState<Launch>(SCENARIOS.everything.launch);
+  // A link from the bot brings the numbers of one pull request, and starts with its launch day.
+  const [report] = useState(() => readReport(location.hash));
+  const [repo, setRepo] = useState<Reading>(() => (report ? { ...demo, name: PR, files: [], settings: report.company, found: {} as Reading['found'], usesAi: report.launch.chatsPerUser > 0 } : demo));
+  const [company, setCompany] = useState<Company>(() => report?.company ?? toCompany(demo.settings));
+  const [launch, setLaunch] = useState<Launch>(report?.launch ?? SCENARIOS.everything.launch);
   const [typed, setTyped] = useState<ReadonlySet<string>>(new Set());
-  const [stage, setStage] = useState<Stage>('setup');
+  const [stage, setStage] = useState<Stage>(report ? 'live' : 'setup');
   const [url, setUrl] = useState('');
   const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -183,7 +187,7 @@ export function Control() {
     : stage === 'search' && error ? <Message title="The search stopped" text={error.message} dock={dock} />
     : stage === 'search' || stage === 'fix' ? <Search scores={stage === 'fix' ? scores.list : scores.list.slice(0, shown)} total={scores.total} result={stage === 'fix' ? result : null} lost={day.run.totals.lostMoney} dock={dock} />
     : stage === 'again' ? <Live key="again" run={after!} ghost={before} dock={dock} />
-    : after && before && winner ? <After before={before} after={after} winner={winner} hasPatch={!!patch} dock={dock} /> : null;
+    : after && before && winner ? <After before={before} after={after} winner={winner} hasPatch={!!patch} fromPr={repo.name === PR} dock={dock} /> : null;
 
   return (
     <div className="control">
@@ -250,7 +254,7 @@ function Setup(p: {
         <label htmlFor="c-repo">GitHub repo</label>
         <div><input id="c-repo" value={p.url} onChange={(e) => p.setUrl(e.target.value)} placeholder="github.com/you/app" autoComplete="off" spellCheck={false} />
           <button className="c-btn" aria-disabled={p.loading}>{p.loading ? 'Reading' : 'Read'}</button></div>
-        <p className={p.note?.bad ? 'trouble' : ''} role="status">{p.note?.text ?? (repo.name === DEMO.name ? 'Using PocketChef, our demo app.' : `${repo.files.length} files read.`)}{repo.name !== DEMO.name && <button type="button" className="c-link" onClick={p.onDemo}>Use the demo app</button>}</p>
+        <p className={p.note?.bad ? 'trouble' : ''} role="status">{p.note?.text ?? (repo.name === DEMO.name ? 'Using PocketChef, our demo app.' : repo.name === PR ? 'Settings from a pull request.' : `${repo.files.length} files read.`)}{repo.name !== DEMO.name && <button type="button" className="c-link" onClick={p.onDemo}>Use the demo app</button>}</p>
       </form>
       <details className="c-assume">
         <summary>Assumptions</summary>
@@ -389,7 +393,7 @@ function Search({ scores, total, result, lost, dock }: { scores: PlanScore[]; to
   </>;
 }
 
-function After({ before, after, winner, hasPatch, dock }: { before: Run; after: Run; winner: PlanScore; hasPatch: boolean; dock: ReactNode }) {
+function After({ before, after, winner, hasPatch, fromPr, dock }: { before: Run; after: Run; winner: PlanScore; hasPatch: boolean; fromPr: boolean; dock: ReactNode }) {
   const pages = (r: Run) => { const all = r.frames.reduce((a, x) => a + x.arrivals, 0); return `${Math.round((100 * r.frames.reduce((a, x) => a + x.arrivals * x.pagesOk, 0)) / Math.max(1, all))}%`; };
   return <>
     <main className="c-main">
@@ -408,7 +412,7 @@ function After({ before, after, winner, hasPatch, dock }: { before: Run; after: 
     <Panel dock={dock}>
       <h2>What changed</h2><Changes list={winner.plan.changes} />
       <p className="c-soft">Extra cost that day: {usd(winner.extraCost)}</p>
-      {!hasPatch && <p className="c-soft">None of this can be written into this repo as code. Make these changes by hand.</p>}
+      {!hasPatch && <p className="c-soft">{fromPr ? 'The bot’s patch is in its comment on the pull request.' : 'None of this can be written into this repo as code. Make these changes by hand.'}</p>}
     </Panel>
   </>;
 }

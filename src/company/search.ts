@@ -233,6 +233,14 @@ export async function findLimit(company: Company, launch: Launch): Promise<Limit
       const around = [0.25, 0.5, 0.7, 0.85, 1, 1.15, 1.4].map((x) => tidy(visitors * x));
       const full = await lastAlive(around, 'full');
       visitors = full === around.length - 1 ? around[full] : await narrow(full < 0 ? 0 : around[full], around[full + 1], 'full', 0.03);
+      // The guess can be too careful. Walk on in steps of 5% while every crowd still survives.
+      while (visitors >= 2000 && visitors <= FULL_CHECK) {
+        const steps = [visitors];
+        while (steps.length < 5) steps.push(Math.floor((steps[steps.length - 1] * 1.05) / 100) * 100);
+        const alive = await lastAlive(steps.slice(1), 'full');
+        visitors = steps[alive + 1];
+        if (alive < 3) break;
+      }
     } else if (visitors > FULL_CHECK) {
       const sizes = [0.25, 0.5, 0.75, 1].map((x) => tidy(visitors * x));
       visitors = sizes[await lastAlive(sizes, 'full', [MAIN_SEED])] ?? 0;
