@@ -190,7 +190,7 @@ export function Control() {
     : after && before && winner ? <After before={before} after={after} winner={winner} hasPatch={!!patch} fromPr={repo.name === PR} dock={dock} /> : null;
 
   return (
-    <div className="control">
+    <div className="control mo-room">
       <header className="c-top">
         <a href="#/" className="c-brand">Final Destination</a>
         <strong>{name}</strong>

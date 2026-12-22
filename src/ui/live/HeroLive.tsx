@@ -2,9 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PlanScore, Run } from '../../company/types.ts';
 import { MacWindow } from '../MacWindow.tsx';
 import { clamp, clock, int, stillMotion } from './canvas.ts';
-import { Chart } from './charts.tsx';
-import { MapCanvas } from './LiveMap.tsx';
-import { PlanCloud } from './plans.tsx';
+import { Charts, PlanTable, Services } from '../Monitor.tsx';
+import '../monitor.css';
 import type { LandingData } from '../landing.data.ts';
 
 const STEPS = ['Launch', 'It breaks', 'We test plans', 'It survives'];
@@ -19,7 +18,7 @@ function useHero() {
     w.onerror = (e) => console.error('hero worker', e.message);
     return () => w.terminate();
   }, []);
-  return { before: d.run, after: d.result?.after ?? undefined, scores: d.result?.scores ?? NONE, winner: d.result?.winner, done: !!d.result };
+  return { before: d.run, after: d.result?.after ?? undefined, scores: d.result?.scores ?? NONE, winner: d.result?.winner, result: d.result ?? null, done: !!d.result };
 }
 
 /** The hours worth watching, and how long each minute stays on screen: slow while it breaks, quick before and after. */
@@ -37,6 +36,7 @@ export function HeroLive() {
   const S = useMemo(() => (before ? script(before) : null), [before]);
   const [pos, setPos] = useState<{ act: 0 | 1 | 2; t: number }>({ act: 0, t: 0 }); // act 0: the bad day, 1: the plans, 2: the same day, fixed
   const still = useMemo(stillMotion, []); const box = useRef<HTMLDivElement>(null); const ready = useRef(d); ready.current = d;
+  const span = useMemo(() => ({ from: S?.from ?? 510, to: S?.to ?? 780 }), [S]);
   const spent = S ? (S.to - S.from) / 32 : 1;
 
   useEffect(() => {
@@ -71,14 +71,16 @@ export function HeroLive() {
   const found = plans && d.done && !!winner && show.length === all.length;
   const jump = (i: number) => { if (S) setPos(i === 2 ? { act: 1, t: still ? PLANS : 0 } : i === 3 ? { act: 2, t: still ? spent : 0 } : { act: 0, t: i === 0 ? 0 : S.at[clamp((still ? S.died + 8 : S.first) - S.from, 0, S.at.length - 1)] }); };
 
+  const seek = (m: number) => { if (S) setPos((p) => (p.act === 2 ? { act: 2, t: (m - S.from) / 32 } : { act: 0, t: S.at[clamp(m - S.from, 0, S.at.length - 1)] })); };
+
   return (
-    <div className="lv-hero" ref={box}>
+    <div className="lv-hero mo-room" ref={box}>
       <MacWindow title="Launch day">
         <div className="lv-show">
           <ol className="lv-steps">{STEPS.map((s, i) => <li key={s} className={i === step ? 'is-on' : i < step ? 'is-done' : ''}><button type="button" onClick={() => jump(i)} aria-current={i === step ? 'step' : undefined}><i><u style={{ transform: `scaleX(${i < step ? 1 : i === step ? clamp(part, 0, 1) : 0})` }} /></i>{s}</button></li>)}</ol>
           <div className="lv-stage">
-            <div className={`lv-layer ${plans ? '' : 'is-on'}`}><MapCanvas run={run} minute={minute} playing={!still && !plans && !!run} /></div>
-            <div className={`lv-layer ${plans ? 'is-on' : ''}`}><PlanCloud scores={show} total={all.length} winner={found ? winner!.plan.id : null} /></div>
+            <div className={`lv-layer ${plans ? '' : 'is-on'}`}>{run && <Charts run={run} ghost={fixed ? before : null} span={span} minute={minute} onSeek={seek} />}</div>
+            <div className={`lv-layer ${plans ? 'is-on' : ''}`}>{plans && <PlanTable scores={show} result={found ? d.result : null} />}</div>
           </div>
           <aside className="lv-side">
             {plans ? (
@@ -90,9 +92,9 @@ export function HeroLive() {
             ) : (
               <>
                 <div className="lv-clock"><time>{clock(minute)}</time><p className={event && event.kind !== 'back' ? `is-${event.kind}` : ''}>{!run ? 'Simulating the day' : event ? event.text : fixed ? 'Same day, with the fix' : 'Everything works'}</p></div>
-                <Chart run={run} minute={minute} series="pagesOk" title="Pages that load" ghost={fixed ? before : null} height={118} from={S?.from ?? 510} to={S?.to ?? 780} />
-                <Chart run={run} minute={minute} series="online" title="People online" height={118} from={S?.from ?? 510} to={S?.to ?? 780} />
                 <div className="lv-money"><span>Money lost</span><b className={!fixed && f && f.sumLostMoney >= 1 ? 'is-bad' : ''}>{f ? `$${int(f.sumLostMoney)}` : '–'}</b>{fixed && old >= 1 && <em>was ${int(old)}</em>}</div>
+                {run && <Services run={run} minute={minute} />}
+                {run && <ul className="mo-log">{run.events.filter((e) => e.minute <= minute).slice(-3).reverse().map((e) => <li key={`${e.minute}${e.text}`} className={`is-${e.kind}`}><time>{clock(e.minute)}</time>{e.text}</li>)}</ul>}
               </>
             )}
           </aside>

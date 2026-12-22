@@ -1,42 +1,51 @@
 /* The monitoring screen: charts, service table, plan table. */
-.control .mo-charts { height: 100%; display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); gap: 14px; touch-action: none; user-select: none; }
-.control .mo-chart { min-width: 0; min-height: 0; margin: 0; display: flex; flex-direction: column; padding: 14px 16px 10px; background: var(--panel); box-shadow: 0 0 0 1px rgba(255, 255, 255, .11); border-radius: 3px; --c: #b9c2cf; }
-.control .mo-chart.is-bad { --c: #f0716a; box-shadow: 0 0 0 1px rgba(240, 113, 106, .5); }
-.control .mo-chart figcaption { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: baseline; }
-.control .mo-chart figcaption span { grid-column: 1/-1; font-size: 15px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.control .mo-chart figcaption b { font-size: 28px; line-height: 1.2; font-weight: 500; letter-spacing: -.03em; }
-.control .mo-chart.is-bad figcaption b { color: var(--c); }
-.control .mo-chart figcaption i { font-style: normal; font-size: 15px; color: var(--ink-3); }
-.control .mo-plot { position: relative; flex: 1; min-height: 0; margin-top: 8px; cursor: ew-resize; }
-.control .mo-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.control .mo-plot path, .control .mo-plot line { vector-effect: non-scaling-stroke; }
-.control .mo-grid { stroke: rgba(255, 255, 255, .08); }
-.control .mo-slow { fill: rgba(227, 176, 75, .07); }
-.control .mo-line { fill: none; stroke: var(--c); stroke-width: 1.8; stroke-linejoin: round; }
-.control .mo-area { fill: var(--c); opacity: .13; stroke: none; }
-.control .mo-old { fill: none; stroke: #c0605a; stroke-width: 1.3; stroke-dasharray: 4 3; opacity: .8; }
-.control .mo-limit { stroke: #f0716a; stroke-width: 1.2; stroke-dasharray: 5 4; opacity: .8; }
-.control .mo-now { stroke: rgba(255, 255, 255, .55); }
-.control .mo-top { position: absolute; left: 1px; top: 1px; padding: 2px 6px 2px 4px; background: rgba(15, 15, 17, .82); font-size: 13px; line-height: 1.2; color: var(--ink-3); pointer-events: none; }
-.control .mo-hours { position: relative; flex: none; height: 20px; margin-top: 4px; font-size: 13px; color: var(--ink-3); }
-.control .mo-hours span { position: absolute; transform: translateX(-50%); }
+.mo-room .mo-charts { height: 100%; display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); gap: 14px; touch-action: none; user-select: none; }
+.mo-room .mo-chart { min-width: 0; min-height: 0; margin: 0; display: flex; flex-direction: column; padding: 14px 16px 10px; background: var(--panel); box-shadow: 0 0 0 1px rgba(255, 255, 255, .11); border-radius: 3px; --c: #b9c2cf; }
+.mo-room .mo-chart.is-bad { --c: #f0716a; box-shadow: 0 0 0 1px rgba(240, 113, 106, .5); }
+.mo-room .mo-chart figcaption { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: baseline; }
+.mo-room .mo-chart figcaption span { grid-column: 1/-1; font-size: 15px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mo-room .mo-chart figcaption b { font-size: 28px; line-height: 1.2; font-weight: 500; letter-spacing: -.03em; }
+.mo-room .mo-chart.is-bad figcaption b { color: var(--c); }
+.mo-room .mo-chart figcaption i { font-style: normal; font-size: 15px; color: var(--ink-3); }
+.mo-room .mo-plot { position: relative; flex: 1; min-height: 0; margin-top: 8px; cursor: ew-resize; }
+.mo-room .mo-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.mo-room .mo-plot path, .mo-room .mo-plot line { vector-effect: non-scaling-stroke; }
+.mo-room .mo-grid { stroke: rgba(255, 255, 255, .08); }
+.mo-room .mo-slow { fill: rgba(227, 176, 75, .07); }
+.mo-room .mo-line { fill: none; stroke: var(--c); stroke-width: 1.8; stroke-linejoin: round; }
+.mo-room .mo-area { fill: var(--c); opacity: .13; stroke: none; }
+.mo-room .mo-old { fill: none; stroke: #c0605a; stroke-width: 1.3; stroke-dasharray: 4 3; opacity: .8; }
+.mo-room .mo-limit { stroke: #f0716a; stroke-width: 1.2; stroke-dasharray: 5 4; opacity: .8; }
+.mo-room .mo-now { stroke: rgba(255, 255, 255, .55); }
+.mo-room .mo-top { position: absolute; left: 1px; top: 1px; padding: 2px 6px 2px 4px; background: rgba(15, 15, 17, .82); font-size: 13px; line-height: 1.2; color: var(--ink-3); pointer-events: none; }
+.mo-room .mo-hours { position: relative; flex: none; height: 20px; margin-top: 4px; font-size: 13px; color: var(--ink-3); }
+.mo-room .mo-hours span { position: absolute; transform: translateX(-50%); }
 
-.control .mo-table { width: 100%; border-collapse: collapse; font-size: 16px; text-align: left; }
-.control .mo-table th { padding: 0 0 8px; font-size: 14px; font-weight: 400; color: var(--ink-3); }
-.control .mo-table tbody tr { box-shadow: none; }
-.control .mo-table td { padding: 9px 0; border-top: 1px solid rgba(255, 255, 255, .13); font-size: 16px; font-weight: 400; color: var(--ink); }
-.control .mo-table :is(th, td):nth-child(-n + 2) { text-align: left; }
-.control .mo-table :is(th, td):nth-child(n + 3) { text-align: right; }
-.control .mo-table td i { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #7fb39b; }
-.control .mo-table .is-strained i { background: #d9ab55; } .control .mo-table .is-strained td:nth-child(2) { color: #d9ab55; }
-.control .mo-table .is-down i { background: #f0716a; } .control .mo-table .is-down td:nth-child(2) { color: #f0716a; }
+.mo-room .mo-table { width: 100%; border-collapse: collapse; font-size: 16px; text-align: left; }
+.mo-room .mo-table th { padding: 0 0 8px; font-size: 14px; font-weight: 400; color: var(--ink-3); }
+.mo-room .mo-table tbody tr { box-shadow: none; }
+.mo-room .mo-table td { padding: 9px 0; border-top: 1px solid rgba(255, 255, 255, .13); font-size: 16px; font-weight: 400; color: var(--ink); }
+.mo-room .mo-table :is(th, td):nth-child(-n + 2) { text-align: left; }
+.mo-room .mo-table :is(th, td):nth-child(n + 3) { text-align: right; }
+.mo-room .mo-table td i { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #7fb39b; }
+.mo-room .mo-table .is-strained i { background: #d9ab55; } .mo-room .mo-table .is-strained td:nth-child(2) { color: #d9ab55; }
+.mo-room .mo-table .is-down i { background: #f0716a; } .mo-room .mo-table .is-down td:nth-child(2) { color: #f0716a; }
 .control .c-log { margin-top: 10px; }
 
-.control .mo-bar { flex: none; height: 3px; background: rgba(255, 255, 255, .12); } .control .mo-bar i { display: block; height: 100%; background: var(--ink); transition: width .1s linear; }
-.control .mo-scroll { overflow: auto; }
-.control .mo-plans :is(th, td) { padding-left: 14px; padding-right: 14px; vertical-align: top; } .control .mo-plans td { padding-top: 12px; padding-bottom: 12px; white-space: nowrap; }
-.control .mo-plans td:first-child { width: 100%; white-space: normal; } .control .mo-table.mo-plans :is(th, td):nth-child(2) { text-align: right; } .control .mo-plans th { white-space: nowrap; }
-.control .mo-plans td span { display: block; line-height: 1.4; color: var(--ink-2); }
-.control .mo-plans tbody .is-win { background: rgba(255, 255, 255, .07); box-shadow: 3px 0 0 var(--ink) inset; } .control .mo-plans .is-win :is(td, span) { color: var(--ink); font-weight: 500; }
-.control .mo-plans tbody .is-now { box-shadow: 3px 0 0 #f0716a inset; } .control .mo-plans .is-now :is(td, span) { color: #f0716a; }
-.control .mo-plans em { display: inline-block; width: 74px; height: 6px; margin-right: 10px; vertical-align: 2px; background: rgba(255, 255, 255, .14); } .control .mo-plans u { display: block; height: 100%; background: #7fb39b; }
+.mo-room .mo-bar { flex: none; height: 3px; background: rgba(255, 255, 255, .12); } .mo-room .mo-bar i { display: block; height: 100%; background: var(--ink); transition: width .1s linear; }
+.mo-room .mo-scroll { overflow: auto; }
+.mo-room .mo-plans :is(th, td) { padding-left: 14px; padding-right: 14px; vertical-align: top; } .mo-room .mo-plans td { padding-top: 12px; padding-bottom: 12px; white-space: nowrap; }
+.mo-room .mo-plans td:first-child { width: 100%; white-space: normal; } .mo-room .mo-table.mo-plans :is(th, td):nth-child(2) { text-align: right; } .mo-room .mo-plans th { white-space: nowrap; }
+.mo-room .mo-plans td span { display: block; line-height: 1.4; color: var(--ink-2); }
+.mo-room .mo-plans tbody .is-win { background: rgba(255, 255, 255, .07); box-shadow: 3px 0 0 var(--ink) inset; } .mo-room .mo-plans .is-win :is(td, span) { color: var(--ink); font-weight: 500; }
+.mo-room .mo-plans tbody .is-now { box-shadow: 3px 0 0 #f0716a inset; } .mo-room .mo-plans .is-now :is(td, span) { color: #f0716a; }
+.mo-room .mo-plans em { display: inline-block; width: 74px; height: 6px; margin-right: 10px; vertical-align: 2px; background: rgba(255, 255, 255, .14); } .mo-room .mo-plans u { display: block; height: 100%; background: #7fb39b; }
+
+/* the landing page's window: the same screen, a little tighter */
+.lv-hero.mo-room { --panel: #0f0f11; }
+.lv-hero .mo-charts { gap: 10px; } .lv-hero .mo-chart { padding: 11px 12px 6px; } .lv-hero .mo-chart figcaption b { font-size: 23px; } .lv-hero .mo-chart figcaption :is(span, i) { font-size: 14px; }
+.lv-hero .mo-top, .lv-hero .mo-hours { font-size: 12px; } .lv-hero .mo-table td { font-size: 15px; padding: 7px 0; } .lv-hero .mo-table.mo-plans td { padding: 9px 12px; }
+.lv-hero .mo-log { list-style: none; margin: 0; padding: 0; } .lv-hero .mo-log li { display: flex; gap: 12px; padding: 5px 0; font-size: 15px; line-height: 1.35; color: var(--ink); } .lv-hero .mo-log time { color: var(--ink-3); } .lv-hero .mo-log .is-down { color: #f0716a; }
+.lv-hero .lv-show { grid-template-columns: minmax(0, 1fr) 312px; } .lv-hero .lv-side { justify-content: flex-start; gap: 12px; } .lv-hero .lv-clock p { min-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lv-hero .mo-log li { white-space: nowrap; }
+@media (max-height: 850px) { .lv-hero .mo-log, .lv-hero .mo-plans tbody tr:nth-child(n + 6) { display: none; } }
