@@ -1,29 +1,48 @@
 <!-- final-destination-launch-check -->
-## This change breaks your launch day
-Simulated: 50,000 visitors, the AI slows down. OpenAI slows down, so nobody can log in.
+# Time of death: 9:08
+> [!CAUTION]
+> **Merge this and launch day dies.** OpenAI slows down, so nobody can log in.
 
-| | Before | After | With the fix |
-|---|--:|--:|--:|
-| Visitors you survive | **500,000+** | **16,700** | **500,000+** |
-| Minutes down | 0 | 45 | 0 |
-| Lost sales | $560 | $5,960 | $560 |
+```diff
+@@ LAUNCH DAY SIMULATION: 50,000 visitors, the AI slows down @@
+- THIS PR        DEAD AT 9:08   45 min down   $5,960 lost   holds 16,700 visitors
++ WITH THE FIX   SURVIVES        0 min down     $560 lost   holds 500,000+ visitors
+  BEFORE         SURVIVES        0 min down     $560 lost   holds 500,000+ visitors
+```
+
+### How it spreads
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontSize":"15px","lineColor":"#8b949e"}}}%%
+flowchart LR
+  s0["<b>9:05</b><br/>OpenAI slows down"]:::start
+  s1["<b>9:08</b><br/>Every database<br/>connection is<br/>taken"]:::hurt
+  s2["<b>9:08</b><br/>Nobody can log in"]:::hurt
+  s3["<b>9:24</b><br/>Support is<br/>flooded"]:::dead
+  s0 --> s1 --> s2 --> s3
+  classDef start fill:#161b22,stroke:#8b949e,color:#f0f6fc
+  classDef hurt fill:#1f1416,stroke:#e5534b,color:#f0f6fc
+  classDef dead fill:#e5534b,stroke:#e5534b,color:#ffffff
+```
 
 ```mermaid
-%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#2da44e, #cf222e"}}}}%%
+%%{init: {"theme":"base","xyChart":{"width":900,"height":300},"themeVariables":{"xyChart":{"backgroundColor":"#0d1117","titleColor":"#f0f6fc","plotColorPalette":"#8b949e, #e5534b","xAxisLabelColor":"#8b949e","xAxisTitleColor":"#8b949e","xAxisTickColor":"#30363d","xAxisLineColor":"#30363d","yAxisLabelColor":"#8b949e","yAxisTitleColor":"#8b949e","yAxisTickColor":"#30363d","yAxisLineColor":"#30363d"}}}}%%
 xychart-beta
   title "Pages that load, %"
-  x-axis ["8:00", "8:30", "9:00", "9:30", "10:00", "10:30", "11:00", "11:30", "12:00", "12:30", "13:00"]
+  x-axis "Hour of the day" 8 --> 13
   y-axis 0 --> 100
-  line [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
-  line [100, 100, 71, 68, 72, 76, 78, 78, 95, 100, 100]
+  line [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+  line [100, 100, 100, 100, 100, 100, 86, 69, 58, 66, 63, 74, 81, 65, 70, 86, 67, 74, 87, 61, 86, 76, 76, 82, 93, 92, 100, 100, 100, 100, 100]
 ```
-Green: before. Red: after.
+<sub>Red: this pull request. Grey: before.</sub>
 
-**Why**
+### Cause of death
 - `demo-app/app/api/chat/route.ts:7` A database connection stays taken while the app waits for the AI. There are 10 per server, so slow answers use up all of them and every page has to wait.
 - `demo-app/app/api/chat/route.ts:7` When the AI call fails, the database connection is never given back.
 
-<details><summary><b>Show the fix</b></summary>
+> [!TIP]
+> **Cheat death.** With the patch below, the same day ends with 0 minutes down, and you hold 500,000+ visitors.
+
+<details><summary><b>Show the patch</b></summary>
 
 ```diff
 diff --git a/demo-app/app/api/chat/route.ts b/demo-app/app/api/chat/route.ts

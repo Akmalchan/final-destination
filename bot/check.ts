@@ -193,21 +193,64 @@ const num = (n: number) => Math.round(n).toLocaleString('en-US');
 const many = (s: Side) => `${num(s.limit)}${s.top ? '+' : ''}`;
 const clock = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 
-/** Share of page loads that worked, every half hour: one hour before the launch to four hours after. */
+const INIT = (o: object) => `%%{init: ${JSON.stringify(o)}}%%`;
+const PAGE = '#0d1117';
+const GREY = '#8b949e';
+const HOT = '#e5534b';
+
+/** Share of page loads that worked, every 10 minutes: one hour before the launch to four hours after. */
 export function chart(l: Launch, before: Run, after: Run): string {
-  const step = 30;
-  const from = Math.max(0, Math.floor((l.launchMinute - 60) / step) * step);
-  const at = Array.from({ length: 11 }, (_, i) => from + i * step).filter((m) => m + step <= 1440);
+  const step = 10;
+  const from = Math.min(1080, Math.max(0, Math.floor((l.launchMinute - 60) / 60) * 60));
+  const at = Array.from({ length: 31 }, (_, i) => from + i * step);
   const row = (r: Run) => `[${at.map((m) => Math.round((r.frames.slice(m, m + step).reduce((s, f) => s + f.pagesOk, 0) / step) * 100)).join(', ')}]`;
+  const axis = Object.fromEntries(['xAxis', 'yAxis'].flatMap((a) => [[`${a}LabelColor`, GREY], [`${a}TitleColor`, GREY], [`${a}TickColor`, '#30363d'], [`${a}LineColor`, '#30363d']]));
   return block([
-    '%%{init: {"themeVariables": {"xyChart": {"plotColorPalette": "#2da44e, #cf222e"}}}}%%',
+    INIT({ theme: 'base', xyChart: { width: 900, height: 300 }, themeVariables: { xyChart: { backgroundColor: PAGE, titleColor: '#f0f6fc', plotColorPalette: `${GREY}, ${HOT}`, ...axis } } }),
     'xychart-beta',
     '  title "Pages that load, %"',
-    `  x-axis [${at.map((m) => `"${clock(m)}"`).join(', ')}]`,
+    `  x-axis "Hour of the day" ${from / 60} --> ${from / 60 + 5}`,
     '  y-axis 0 --> 100',
     `  line ${row(before)}`,
     `  line ${row(after)}`,
   ].join('\n'), 'mermaid');
+}
+
+/** Short lines, so a box never cuts its text off. */
+const lines = (t: string) => t.split(' ').reduce<string[]>((out, w) => {
+  const last = out[out.length - 1];
+  if (last !== undefined && last.length + w.length < 17) out[out.length - 1] = `${last} ${w}`; else out.push(w);
+  return out;
+}, []).join('<br/>');
+
+/** How it spread: every step from the first cause to the last effect. */
+function spread(run: Run): string {
+  const steps = diagnose(run).chain.map((i) => run.events[i]);
+  if (steps.length < 2) return '';
+  const last = steps.length - 1;
+  return block([
+    INIT({ theme: 'base', themeVariables: { fontSize: '15px', lineColor: GREY } }),
+    'flowchart LR',
+    ...steps.map((e, i) => `  s${i}["<b>${clock(e.minute)}</b><br/>${lines(e.text.replace(/[^\w ,.%'-]/g, ''))}"]:::${i === last ? 'dead' : i ? 'hurt' : 'start'}`),
+    `  ${steps.map((_, i) => `s${i}`).join(' --> ')}`,
+    `  classDef start fill:#161b22,stroke:${GREY},color:#f0f6fc`,
+    `  classDef hurt fill:#1f1416,stroke:${HOT},color:#f0f6fc`,
+    `  classDef dead fill:${HOT},stroke:${HOT},color:#ffffff`,
+  ].join('\n'), 'mermaid');
+}
+
+/** Red and green lines that GitHub colours by itself. */
+function report(day: string, rows: [sign: string, name: string, s: Side][]): string {
+  const cells = rows.map(([sign, name, s]) => [
+    `${sign} ${name}`,
+    s.run.survived ? 'SURVIVES' : `DEAD AT ${clock(s.run.diedAt ?? 0)}`,
+    `${num(s.run.downMinutes)} min down`,
+    `$${num(s.run.totals.lostMoney)} lost`,
+    `holds ${many(s)} visitors`,
+  ]);
+  const wide = cells[0].map((_, i) => Math.max(...cells.map((c) => c[i].length)));
+  const lines = cells.map((c) => c.map((t, i) => (i === 2 || i === 3 ? t.padStart(wide[i]) : t.padEnd(wide[i]))).join('   ').trimEnd());
+  return block([`@@ ${day} @@`, ...lines].join('\n'), 'diff');
 }
 
 /** Where the app is: its folder in the repo, and optionally the repo and commit to link to. */
@@ -246,28 +289,26 @@ export function comment(r: Result, w: Where = {}): string {
     : `this change makes no difference. Launch day (${day}) already breaks: the app holds ${many(b)} visitors.`);
   if (r.verdict === 'better') return one(`this change helps your launch day (${day}). It now holds ${many(b)} visitors. Before: ${many(a)}.`);
 
-  const row = (name: string, f: (s: Side) => string) => `| ${name} | ${f(a)} | ${f(b)} |${r.fix ? ` ${f(r.fix.after)} |` : ''}`;
+  const dead = !b.run.survived;
   const out = [
     MARKER,
-    b.run.survived ? '## This change makes your launch day weaker' : '## This change breaks your launch day',
-    `Simulated: ${day}.${b.run.survived ? '' : ` ${diagnose(b.run).headline}`}`,
+    dead ? `# Time of death: ${clock(b.run.diedAt ?? 0)}` : '# Launch day got weaker',
+    '> [!CAUTION]',
+    dead ? `> **Merge this and launch day dies.** ${diagnose(b.run).headline}` : `> **You survive this one, with less room.** You held ${many(a)} visitors. Now it is ${many(b)}.`,
     '',
-    `| | Before | After |${r.fix ? ' With the fix |' : ''}`,
-    `|---|--:|--:|${r.fix ? '--:|' : ''}`,
-    row('Visitors you survive', (s) => `**${many(s)}**`),
-    row('Minutes down', (s) => num(s.run.downMinutes)),
-    row('Lost sales', (s) => `$${num(s.run.totals.lostMoney)}`),
+    report(`LAUNCH DAY SIMULATION: ${day}`, [['-', 'THIS PR', b], ...(r.fix ? [['+', 'WITH THE FIX', r.fix.after] as [string, string, Side]] : []), [' ', 'BEFORE', a]]),
     '',
+    ...(dead && spread(b.run) ? ['### How it spreads', spread(b.run), ''] : []),
     chart(l, a.run, b.run),
-    'Green: before. Red: after.',
+    '<sub>Red: this pull request. Grey: before.</sub>',
     '',
-    '**Why**',
+    dead ? '### Cause of death' : '### Why',
     ...r.causes.map((c) => `- ${place(c, w)}${c.text}`),
   ];
   if (r.fix) {
     const full = fromTop(r.fix.diff, w.folder);
     const diff = full.length > MAX_DIFF ? `${full.slice(0, MAX_DIFF)}\n(cut here, too long for a comment)` : full;
-    out.push('', '<details><summary><b>Show the fix</b></summary>', '', block(diff, 'diff'), '');
+    out.push('', '> [!TIP]', `> **${dead ? 'Cheat death.' : 'Get it back.'}** With the patch below, the same day ends with ${num(r.fix.after.run.downMinutes)} minutes down, and you hold ${many(r.fix.after)} visitors.`, '', '<details><summary><b>Show the patch</b></summary>', '', block(diff, 'diff'), '');
     if (r.fix.byHand.length) out.push('By hand:', ...r.fix.byHand.map((h) => `- ${code(h)}`), '');
     out.push('</details>');
   } else if (r.advice.length) out.push('', '**Fix by hand**', ...r.advice.map((h) => `- ${code(h)}`));

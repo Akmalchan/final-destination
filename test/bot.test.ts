@@ -66,7 +66,9 @@ describe('the pull request bot', () => {
     expect(r.after!.run.survived).toBe(false);
     expect(r.fix!.after.limit).toBeGreaterThan(r.after!.limit);
     const text = comment(r, { folder: 'demo-app' });
-    expect(text).toContain('## This change breaks your launch day');
+    expect(text).toMatch(/^# Time of death: 9:\d\d$/m);
+    expect(text).toMatch(/^- THIS PR .*DEAD AT 9:\d\d .*45 min down/m);
+    expect(text).toMatch(/^\+ WITH THE FIX .*SURVIVES/m);
     expect(text).toContain('`demo-app/app/api/chat/route.ts:6`');
     expect(text).toContain('+++ b/demo-app/app/api/chat/route.ts');
     expect(text).toContain('```mermaid');
