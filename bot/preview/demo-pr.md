@@ -79,4 +79,23 @@ diff --git a/demo-app/app/api/chat/route.ts b/demo-app/app/api/chat/route.ts
 
 </details>
 
+### Fix it with AI
+Paste this into Claude Code or Cursor:
+
+```
+Fix this launch day problem in the code of this pull request.
+
+What is wrong:
+- demo-app/app/api/chat/route.ts, line 7: A database connection stays taken while the app waits for the AI. There are 10 per server, so slow answers use up all of them and every page has to wait.
+- demo-app/app/api/chat/route.ts, line 7: When the AI call fails, the database connection is never given back.
+
+What to change:
+- Do not hold a database connection or transaction while waiting for the AI.
+- Always give the database connection back, also when the AI call fails.
+
+Don't change anything else.
+```
+
 <sub>A simulation, not a measurement of your app. Assumed: 50,000 visitors, $20 a sale, 30% sign up and 10% of those pay, 4 AI questions each, 2 servers, up to 20 under load, and the time per page, query and AI answer. Change them in the workflow. + means it still survived 500,000, the most we test.</sub>
+
+**Final Destination** · Live your launch day before it happens. **[Test your own app →](https://final-destination-nu.vercel.app/#/app)**

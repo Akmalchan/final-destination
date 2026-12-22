@@ -58,7 +58,7 @@ export function readFolder(root: string, folder = ''): SourceFile[] {
 export interface Servers { servers?: number; maxServers?: number }
 
 export interface Side { run: Run; /** Most visitors this version survives. */ limit: number; /** It still survives at the most we test. */ top: boolean }
-export interface Cause { key: keyof Settings; path?: string; line?: number; text: string }
+export interface Cause { key: keyof Settings; path?: string; line?: number; text: string; /** The line is in the old version: this change took it away. */ gone?: boolean }
 export interface Result {
   verdict: 'worse' | 'better' | 'same' | 'unchanged' | 'nothing';
   launch: Launch;
@@ -69,6 +69,8 @@ export interface Result {
   fix: { diff: string; byHand: string[]; after: Side } | null;
   /** What to do by hand when no edit was safe. */
   advice: string[];
+  /** What has to change, in words: what the fix did, or else the old values. */
+  todo: string[];
   hasDb: boolean;
   servers: Servers;
 }
@@ -112,10 +114,26 @@ const say: Record<keyof Settings, (a: Settings, b: Settings) => string> = {
   instances: (a, b) => `The app starts with ${b.instances} servers instead of ${a.instances}.`,
 };
 
+/** The same change as an instruction. Empty when there is nothing sensible to ask for. */
+const ask: Record<keyof Settings, (to: Settings) => string> = {
+  holdsConn: (t) => (t.holdsConn ? '' : 'Do not hold a database connection or transaction while waiting for the AI.'),
+  leaksOnError: (t) => (t.leaksOnError ? '' : 'Always give the database connection back, also when the AI call fails.'),
+  aiCap: (t) => (t.aiCap ? `Allow at most ${t.aiCap} AI calls at once per server.` : 'Remove the limit on AI calls at once.'),
+  breaker: (t) => (t.breaker ? 'Pause AI calls for a few seconds while most of them fail.' : ''),
+  fallback: (t) => (t.fallback ? 'When the AI is down or over its limit, answer politely instead of with an error.' : ''),
+  sdkRetries: (t) => `Set the retries of the AI library to ${t.sdkRetries}.`,
+  appRetries: (t) => `Set the retries of AI calls in the app's own code to ${t.appRetries}.`,
+  timeoutMs: (t) => `Stop waiting for the AI after ${secs(t.timeoutMs)}.`,
+  poolMax: (t) => `Set the database pool to ${t.poolMax} connections per server.`,
+  poolWaitMs: (t) => (t.poolWaitMs ? `Stop waiting for a free database connection after ${secs(t.poolWaitMs)}.` : 'Remove the time limit on waiting for a free database connection.'),
+  instances: (t) => `Start with ${t.instances} ${t.instances === 1 ? 'server' : 'servers'}.`,
+};
+const asks = (from: Settings, to: Settings) => KEYS.filter((k) => from[k] !== to[k]).map((k) => ask[k](to)).filter(Boolean);
+
 export async function compare(baseFiles: SourceFile[], headFiles: SourceFile[], launch: Launch, servers: Servers = {}): Promise<Result> {
   const a = readStack(baseFiles);
   const b = readStack(headFiles);
-  const none = { launch, before: null, after: null, causes: [], fix: null, advice: [], hasDb: b.hasDb, servers };
+  const none = { launch, before: null, after: null, causes: [], fix: null, advice: [], todo: [], hasDb: b.hasDb, servers };
   if (![a, b].some((x) => x.usesAi || x.hasDb)) return { ...none, verdict: 'nothing' };
   const sa = a.reading.settings;
   const sb = b.reading.settings;
@@ -145,8 +163,9 @@ export async function compare(baseFiles: SourceFile[], headFiles: SourceFile[], 
     : groups.map((g) => ({ g, pain: pain(simulateDay({ ...cb, ...old(g, ca) }, hard, SEED)) })).sort((x, y) => x.pain - y.pain);
   const keys = ranked.length && ranked[0].pain < broken * 0.9 ? ranked[0].g : changed;
   const causes = keys.filter((k) => changed.includes(k)).map((key): Cause => {
-    const at: Found = b.reading.found[key].path ? b.reading.found[key] : a.reading.found[key];
-    return { key, path: at.path, line: at.line, text: say[key](sa, sb) };
+    const gone = !b.reading.found[key].path && !!a.reading.found[key].path;
+    const at: Found = gone ? a.reading.found[key] : b.reading.found[key];
+    return { key, path: at.path, line: at.line, text: say[key](sa, sb), ...(gone ? { gone } : {}) };
   });
 
   // The fix has to work on the code itself: apply it, read the result again, simulate that.
@@ -158,12 +177,16 @@ export async function compare(baseFiles: SourceFile[], headFiles: SourceFile[], 
     edits = { files: [...next.values()], diff: patch.diff, byHand: patch.byHand };
   }
   let fix: Result['fix'] = null;
+  let todo = asks(sb, { ...sb, ...old(keys, sa) } as Settings);
   if (edits.diff) {
     const f = readStack(edits.files);
     const fixed = await side(companyOf(f, servers), day(f));
-    if (fixed.limit > after.limit && fixed.run.downMinutes <= after.run.downMinutes) fix = { diff: edits.diff, byHand: edits.byHand, after: fixed };
+    if (fixed.limit > after.limit && fixed.run.downMinutes <= after.run.downMinutes) {
+      fix = { diff: edits.diff, byHand: edits.byHand, after: fixed };
+      todo = asks(sb, f.reading.settings);
+    }
   }
-  return { ...none, verdict: 'worse', before, after, causes, fix, advice: fix ? [] : edits.byHand };
+  return { ...none, verdict: 'worse', before, after, causes, fix, advice: fix ? [] : edits.byHand, todo };
 }
 
 /* ---------- the comment ---------- */
@@ -250,6 +273,33 @@ function fromTop(diff: string, folder?: string): string {
   }).join('\n');
 }
 
+/** Paths come from the pull request and end up in somebody's AI, so only plain ones get in: no spaces, no sentences. */
+const PLAIN_PATH = /^[\w./@()[\]+-]{1,200}$/;
+/** What the bot found, as a prompt for a coding agent. Null when there is nothing definite to ask for. */
+export function prompt(r: Result, w: Where = {}): string | null {
+  const full = (path: string) => [w.folder, path].filter(Boolean).join('/');
+  const where = (c: Cause) => {
+    if (!c.path || !PLAIN_PATH.test(full(c.path))) return '';
+    return c.gone ? `${full(c.path)}, line ${c.line} before this pull request: ` : `${full(c.path)}, line ${c.line}: `;
+  };
+  // Without a fix, the steps with no path say the same as `todo`.
+  const hand = (r.fix ? r.fix.byHand : r.advice).flatMap((h) => {
+    const at = /^(.*?\.m?[jt]sx?)((?::\d+)?: .*)$/s.exec(h);
+    if (at) return PLAIN_PATH.test(full(at[1])) ? [`${full(at[1])}${at[2]}`] : [];
+    return r.fix && !h.startsWith('No ') ? [h] : [];
+  });
+  if (!r.causes.length || !(r.todo.length || hand.length)) return null;
+  return [
+    'Fix this launch day problem in the code of this pull request.',
+    '', 'What is wrong:', ...r.causes.map((c) => `- ${where(c)}${c.text}`),
+    ...(r.todo.length ? ['', 'What to change:', ...r.todo.map((t) => `- ${t}`)] : []),
+    ...(hand.length ? ['', 'Check by hand:', ...hand.map((h) => `- ${h}`)] : []),
+    '', "Don't change anything else.",
+  ].join('\n');
+}
+
+const PROMO = '**Final Destination** · Live your launch day before it happens. **[Test your own app →](https://final-destination-nu.vercel.app/#/app)**';
+
 /** Where the report opens. For now that is the app running on the same computer (npm run dev). */
 const SITE = 'http://localhost:5199/';
 const MAX_DIFF = 30_000;
@@ -258,7 +308,7 @@ const DAY: Record<ScenarioId, string> = { normal: 'a normal day', viral: 'the la
 export function comment(r: Result, w: Where = {}): string {
   const { before: a, after: b, launch: l } = r;
   const day = `${num(l.visitors)} visitors, ${DAY[l.scenario]}`;
-  const one = (s: string) => `${MARKER}\n**Launch check:** ${s}\n`;
+  const one = (s: string) => `${MARKER}\n**Launch check:** ${s}\n\n${PROMO}\n`;
   if (r.verdict === 'nothing') return one('no AI calls and no database found here, so there is nothing to simulate.');
   if (r.verdict === 'unchanged' || !a || !b) return one('nothing changed for your launch day.');
   if (r.verdict === 'same') return one(b.run.survived
@@ -304,10 +354,12 @@ export function comment(r: Result, w: Where = {}): string {
     if (r.fix.byHand.length) out.push('By hand:', ...r.fix.byHand.map((h) => `- ${code(h)}`), '');
     out.push('</details>');
   } else if (r.advice.length) out.push('', '**Fix by hand**', ...r.advice.map((h) => `- ${code(h)}`));
+  const paste = prompt(r, w);
+  if (paste) out.push('', '### Fix it with AI', 'Paste this into Claude Code or Cursor:', '', block(paste, ''));
   const top = a.top || b.top || r.fix?.after.top;
   const count = b.run.company.instances;
   const host = `${num(count)} ${count === 1 ? 'server' : 'servers'}${b.run.company.autoscale ? `, up to ${num(b.run.company.maxInstances)} under load` : ''}`;
-  out.push('', `<sub>A simulation, not a measurement of your app. Assumed: ${num(l.visitors)} visitors, $${l.price} a sale, ${num(l.signupRate * 100)}% sign up and ${num(l.payRate * 100)}% of those pay, ${num(l.chatsPerUser)} AI questions each, ${host}, and the time per page, query and AI answer. Change them in the workflow.${top ? ` + means it still survived ${num(most(l))}, the most we test.` : ''}${r.hasDb ? '' : ' No database found, so none is simulated.'}</sub>`);
+  out.push('', `<sub>A simulation, not a measurement of your app. Assumed: ${num(l.visitors)} visitors, $${l.price} a sale, ${num(l.signupRate * 100)}% sign up and ${num(l.payRate * 100)}% of those pay, ${num(l.chatsPerUser)} AI questions each, ${host}, and the time per page, query and AI answer. Change them in the workflow.${top ? ` + means it still survived ${num(most(l))}, the most we test.` : ''}${r.hasDb ? '' : ' No database found, so none is simulated.'}</sub>`, '', PROMO);
   return `${out.join('\n')}\n`;
 }
 
