@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { readReport } from '../company/report.ts';
 import { SCENARIOS, toCompany, type Company, type Diagnosis, type Launch, type Limit, type PlanScore, type Run, type ScenarioId, type SearchResult } from '../company/types.ts';
 import { DEMO } from '../repo/demo.ts';
@@ -8,9 +8,11 @@ import { read, type Reading } from '../repo/reader.ts';
 import { WORLD, type Settings } from '../sim/types.ts';
 import { Fix } from './Fix.tsx';
 import type { Job, Reply } from './control.worker.ts';
-import { CauseChain, DayChart, Finalists, HeatDay, LimitCurve, LiveMap, PlanCloud, useReplay } from './live/index.tsx';
+import { CauseChain, DayChart, LimitCurve, useReplay } from './live/index.tsx';
+import { Charts, PlanTable, Services } from './Monitor.tsx';
 import { evidence } from './words.ts';
 import './control.css';
+import './monitor.css';
 
 type Stage = 'setup' | 'live' | 'broke' | 'search' | 'fix' | 'again' | 'after';
 const STEPS = ['Setup', 'Launch day', 'What broke', 'The fix'];
@@ -50,14 +52,12 @@ function useJob(kind: Job['kind'], company: Company, launch: Launch, on: boolean
   }, [kind, company, launch, on]);
 }
 
-/** The hours worth watching, at a speed that shows the break after about 6 s and ends after about 15 s. */
+/** The hours worth watching: from just before the launch until the trouble is over, in about 18 seconds. */
 function windowOf(run: Run) {
-  const post = run.launch.launchMinute;
-  const broke = run.diedAt ?? run.events.find((e) => e.kind === 'down')?.minute ?? post + 90;
-  const from = clamp(Math.min(post - 10, broke - 25), 0, 1380);
-  const lead = Math.max(20, broke - from);
-  const to = clamp(Math.round(from + lead * 2.6), from + 40, 1439);
-  return { from, to, secondsPerDay: (15 * 1440) / (to - from) };
+  const l = run.launch;
+  const from = clamp(l.launchMinute - 30, 0, 1380);
+  const to = clamp(Math.max(l.launchMinute + 180, l.aiTrouble[1] + 40, l.payTrouble[1] + 40), from + 60, 1439);
+  return { from, to, secondsPerDay: (18 * 1440) / (to - from) };
 }
 
 /** Moves the trouble windows together with the launch post. */
@@ -296,28 +296,25 @@ function Num({ label, v, on, min, max, unit, pre, tag, whole = true }: { label: 
 function Live({ run, ghost = null, dock }: { run: Run; ghost?: Run | null; dock: ReactNode }) {
   const win = useMemo(() => windowOf(ghost ?? run), [run, ghost]);
   const { minute: at, playing, done, play, pause, seek } = useReplay(run, win);
-  // The replay keeps to the busy hours; dragging the timeline can go anywhere in the day.
-  const [held, setHeld] = useState<number | null>(null); const minute = held ?? at;
   const start = useRef({ seek, play }); start.current = { seek, play };
   useEffect(() => { start.current.seek(win.from); start.current.play(); }, [win]);
-  const m = clamp(Math.floor(minute), 0, 1439); const f = run.frames[m]; const old = ghost?.frames[m];
-  const events = run.events.filter((e) => e.minute <= m).slice(-5);
+  const m = clamp(Math.floor(at), 0, 1439); const f = run.frames[m]; const old = ghost?.frames[m];
+  const events = run.events.filter((e) => e.minute <= m).slice(-7).reverse();
   return <>
     <main className="c-main c-live">
       <dl className="c-kpis c-five">
         <div className="c-clock"><dt>{ghost ? 'Same day, with the fix' : 'Launch day'}</dt><dd>{clock(m)}</dd></div>
         <Kpi label="Online now" v={n(f.online)} was={old && n(old.online)} />
         <Kpi label="Pages loading" v={`${Math.round(f.pagesOk * 100)}%`} bad={f.pagesOk < 0.5} was={old && `${Math.round(old.pagesOk * 100)}%`} />
-        <Kpi label="Failed requests" v={n(f.sumFailed)} bad={!ghost && f.sumFailed > 100} was={old && n(old.sumFailed)} />
+        <Kpi label="Signups lost" v={n(f.sumLostSignups)} bad={!ghost && f.sumLostSignups >= 1} was={old && n(old.sumLostSignups)} />
         <Kpi label="Money lost" v={usd(f.sumLostMoney)} bad={!ghost && f.sumLostMoney >= 1} was={old && usd(old.sumLostMoney)} />
       </dl>
-      <section className="c-fill c-map"><LiveMap run={run} minute={minute} playing={playing} /></section>
-      <Scrub run={run} minute={minute} onSeek={(x) => { pause(); setHeld(x); }} />
+      <section className="c-fill"><Charts run={run} ghost={ghost} span={win} minute={m} onSeek={(x) => { pause(); seek(x); }} /></section>
     </main>
     <Panel dock={dock}>
-      <DayChart run={run} minute={minute} series="pagesOk" title="Pages loading" ghost={ghost} height={120} />
-      <DayChart run={run} minute={minute} series="sumLostMoney" title="Money lost" ghost={ghost} height={120} />
-      <div className="c-row2"><h2>Events</h2><button type="button" className="c-link" onClick={() => { if (playing) pause(); else { seek(held === null ? (done ? win.from : at) : held >= win.to ? win.from : held); setHeld(null); play(); } }}>{playing ? 'Pause' : done && held === null ? 'Replay' : 'Play'}</button></div>
+      <h2>Services</h2>
+      <Services run={run} minute={m} />
+      <div className="c-row2 c-log"><h2>Events</h2><button type="button" className="c-link" onClick={() => (playing ? pause() : play())}>{playing ? 'Pause' : done ? 'Replay' : 'Play'}</button></div>
       <Events list={events.length ? events : [{ minute: m, kind: 'back', text: 'All good' }]} />
     </Panel>
   </>;
@@ -325,14 +322,6 @@ function Live({ run, ghost = null, dock }: { run: Run; ghost?: Run | null; dock:
 
 function Events({ list }: { list: { minute: number; kind: string; text: string }[] }) {
   return <ol className="c-events">{list.map((e, i) => <li key={`${e.minute}-${e.text}-${i}`} className={e.kind}><time>{clock(e.minute)}</time><span>{e.text}</span></li>)}</ol>;
-}
-
-function Scrub({ run, minute, onSeek }: { run: Run; minute: number; onSeek: (m: number) => void }) {
-  const at = (e: PointerEvent<HTMLDivElement>) => {
-    const r = e.currentTarget.getBoundingClientRect(); const names = 88; // HeatDay keeps this much room for the row names
-    onSeek(Math.round(clamp((e.clientX - r.left - names) / Math.max(1, r.width - names - 1), 0, 1) * 1439));
-  };
-  return <div className="c-heat" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); at(e); }} onPointerMove={(e) => { if (e.buttons & 1) at(e); }}><HeatDay run={run} minute={minute} /></div>;
 }
 
 /* ---------- 3. What broke ---------- */
@@ -370,25 +359,25 @@ function Changes({ list }: { list: PlanScore['plan']['changes'] }) {
 }
 
 function Search({ scores, total, result, lost, dock }: { scores: PlanScore[]; total: number; result: SearchResult | null; lost: number; dock: ReactNode }) {
-  const held = scores.reduce((a, s) => a + Number(s.survived), 0); const w = result?.winner ?? null;
+  const w = result?.winner ?? null;
   const least = scores.length ? Math.min(...scores.map((s) => s.lostMoney)) : null;
-  // The panel has room for two rows: the winner, and the company as it is today.
-  const duel = useMemo(() => result && { ...result, finalists: w ? result.finalists.filter((f) => f.plan.id === w.plan.id || f.plan.id === 0) : result.finalists.slice(0, 3) }, [result, w]);
+  const best = result?.finalists.filter((f) => f.plan.id !== 0) ?? [];
   return <>
     <main className="c-main">
       <dl className="c-kpis">
         <Kpi label="Plans tried" v={n(scores.length)} />
-        <Kpi label="Survive" v={n(held)} />
+        <Kpi label="Best plans replayed" v={result ? `${best.length} × ${best[0]?.lived.length ?? 0} crowds` : '–'} />
         <Kpi label="Money lost today" v={usd(lost)} bad={lost >= 1} />
-        <Kpi label={w ? 'With this plan' : 'Best so far'} v={w ? usd(w.lostMoney) : least === null ? '–' : usd(least)} />
+        <Kpi label={w ? 'With the winner' : 'Best so far'} v={w ? usd(w.lostMoney) : least === null ? '–' : usd(least)} />
       </dl>
-      <section className="c-fill c-cloud"><PlanCloud scores={scores} total={total} winner={w ? w.plan.id : null} /></section>
+      <div className="mo-bar"><i style={{ width: `${result ? 100 : (100 * scores.length) / Math.max(1, total)}%` }} /></div>
+      <section className="c-fill mo-scroll"><PlanTable scores={scores} result={result} /></section>
     </main>
     <Panel dock={dock}>
-      <h2>{!result ? 'Trying plans' : w ? (w.plan.changes.length ? 'This plan holds' : 'Nothing beats what you have') : 'No plan we tried survives'}</h2>
+      <h2>{!result ? 'Trying plans' : w ? (w.plan.changes.length ? 'This plan wins' : 'Nothing beats what you have') : 'No plan we tried survives'}</h2>
       {w && <Changes list={w.plan.changes} />}
       {result && !w && <p className="c-soft">Try fewer people, or more servers.</p>}
-      {duel && duel.finalists.length > 0 && <Finalists result={duel} />}
+      {result && <p className="c-soft">Every plan is tried with a fast model. The best ones are replayed by the full engine, with new random crowds each time.</p>}
     </Panel>
   </>;
 }
