@@ -176,7 +176,7 @@ export function Control() {
   const dock = <div className="c-dock">
     <button type="button" className="c-btn c-go" aria-disabled={!main.go} onClick={() => main.go?.()}>{main.label}</button>
     <p>{stage === 'setup' ? 'A simulation. It does not read your live servers.' : 'Dollars come from your price and rates.'}</p>
-    {stage !== 'setup' && main.go !== restart && <button type="button" className="c-link" onClick={restart}>Start over</button>}
+    {stage !== 'setup' && main.go !== restart && <button type="button" className="c-link" onClick={restart}>{repo.name === PR ? 'Change the numbers' : 'Start over'}</button>}
   </div>;
 
   const screen = error?.where === 'day' ? <Message title="The simulation stopped" text={error.message} dock={dock} />
